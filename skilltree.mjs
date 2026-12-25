@@ -21,7 +21,7 @@ function nodeRadius(node) {
 /* -------------------------------------------- */
 
 function makeTree(name) {
-  return { id: foundry.utils.randomID(), name, nodes: [], edges: [] };
+  return { id: foundry.utils.randomID(), name, nodes: [], edges: [], background: "", backgroundFit: "cover" };
 }
 
 function getData() {
@@ -160,6 +160,14 @@ class SkillTreeApp extends Application {
       <div class="gm-cheatsheet-skilltree-tree-actions">
         <a class="gm-cheatsheet-skilltree-rename-tree"><i class="fas fa-pen"></i> Zmien nazwe drzewka</a>
         <a class="gm-cheatsheet-skilltree-delete-tree"><i class="fas fa-trash"></i> Usun drzewko</a>
+        <a class="gm-cheatsheet-skilltree-bg-pick"><i class="fas fa-image"></i> Tlo drzewka</a>
+        ${tree.background ? `
+        <a class="gm-cheatsheet-skilltree-bg-clear"><i class="fas fa-eraser"></i> Usun tlo</a>
+        <select class="gm-cheatsheet-skilltree-bg-fit" title="Dopasowanie tla">
+          <option value="cover" ${tree.backgroundFit !== "contain" && tree.backgroundFit !== "repeat" ? "selected" : ""}>Wypelnij</option>
+          <option value="contain" ${tree.backgroundFit === "contain" ? "selected" : ""}>Cale zdjecie</option>
+          <option value="repeat" ${tree.backgroundFit === "repeat" ? "selected" : ""}>Kafelki</option>
+        </select>` : ""}
       </div>
       <div class="gm-cheatsheet-skilltree-toolbar">
         <button type="button" class="gm-cheatsheet-skilltree-add"><i class="fas fa-plus"></i> Nowy wezel</button>
@@ -175,6 +183,7 @@ class SkillTreeApp extends Application {
       <div class="gm-cheatsheet-skilltree-root">
         ${toolbarHtml}
         <div class="gm-cheatsheet-skilltree-canvas-wrap">
+          <div class="gm-cheatsheet-skilltree-bg"></div>
           <svg class="gm-cheatsheet-skilltree-edges"></svg>
           <div class="gm-cheatsheet-skilltree-nodes"></div>
         </div>
@@ -237,6 +246,42 @@ class SkillTreeApp extends Application {
         this.render();
       });
 
+      root.querySelector(".gm-cheatsheet-skilltree-bg-pick").addEventListener("click", async () => {
+        const data = getData();
+        const tree = data.trees.find(t => t.id === this._activeTreeId);
+        const FP = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
+        new FP({
+          type: "image",
+          current: tree.background || "",
+          callback: async (path) => {
+            const d = getData();
+            const t = d.trees.find(x => x.id === this._activeTreeId);
+            t.background = path;
+            if (!t.backgroundFit) t.backgroundFit = "cover";
+            await setData(d);
+            this.render();
+          }
+        }).render(true);
+      });
+
+      const bgClear = root.querySelector(".gm-cheatsheet-skilltree-bg-clear");
+      if (bgClear) bgClear.addEventListener("click", async () => {
+        const data = getData();
+        const tree = data.trees.find(t => t.id === this._activeTreeId);
+        tree.background = "";
+        await setData(data);
+        this.render();
+      });
+
+      const bgFit = root.querySelector(".gm-cheatsheet-skilltree-bg-fit");
+      if (bgFit) bgFit.addEventListener("change", async (ev) => {
+        const data = getData();
+        const tree = data.trees.find(t => t.id === this._activeTreeId);
+        tree.backgroundFit = ev.currentTarget.value;
+        await setData(data);
+        this._draw();
+      });
+
       root.querySelector(".gm-cheatsheet-skilltree-add").addEventListener("click", () => this._addNode());
       root.querySelector(".gm-cheatsheet-skilltree-layout").addEventListener("click", () => this._runAutoLayout());
     }
@@ -265,10 +310,27 @@ class SkillTreeApp extends Application {
     this._dragCleanup = [];
     this._nodeDivs = new Map();
 
-    const maxX = Math.max(400, ...nodes.map(n => n.x + 160), 0);
-    const maxY = Math.max(400, ...nodes.map(n => n.y + 100), 0);
+    const wrap = this._root.querySelector(".gm-cheatsheet-skilltree-canvas-wrap");
+    const maxX = Math.max(400, wrap?.clientWidth ?? 0, ...nodes.map(n => n.x + 160), 0);
+    const maxY = Math.max(400, wrap?.clientHeight ?? 0, ...nodes.map(n => n.y + 100), 0);
     nodesWrap.style.width = `${maxX}px`;
     nodesWrap.style.height = `${maxY}px`;
+
+    const bgDiv = this._root.querySelector(".gm-cheatsheet-skilltree-bg");
+    if (bgDiv && wrap) {
+      bgDiv.style.width = `${maxX}px`;
+      bgDiv.style.height = `${maxY}px`;
+      if (tree.background) {
+        const fit = tree.backgroundFit ?? "cover";
+        bgDiv.style.backgroundImage = `url("${String(tree.background).replace(/"/g, "%22")}")`;
+        bgDiv.style.backgroundSize = fit === "repeat" ? "auto" : fit;
+        bgDiv.style.backgroundRepeat = fit === "repeat" ? "repeat" : "no-repeat";
+        wrap.classList.add("has-bg");
+      } else {
+        bgDiv.style.backgroundImage = "";
+        wrap.classList.remove("has-bg");
+      }
+    }
 
     for (const n of nodes) {
       const div = document.createElement("div");
@@ -547,6 +609,9 @@ function injectStyles() {
       border: 1px solid rgba(0,0,0,0.3);
       background: repeating-linear-gradient(45deg, rgba(0,0,0,0.03) 0 10px, transparent 10px 20px);
     }
+    .gm-cheatsheet-skilltree-canvas-wrap.has-bg { background: none; }
+    .gm-cheatsheet-skilltree-bg { position: absolute; top: 0; left: 0; pointer-events: none; background-position: center; }
+    .gm-cheatsheet-skilltree-bg-fit { font-size: 12px; }
     .gm-cheatsheet-skilltree-edges { position: absolute; top: 0; left: 0; pointer-events: none; }
     .gm-cheatsheet-skilltree-edge { stroke: #000; stroke-width: 2; }
     .gm-cheatsheet-skilltree-nodes { position: relative; }
